@@ -118,9 +118,266 @@
     }
   }
 
+  // ---------- 组件化日期选择器（Element UI / Ant Design） ----------
+  const NATIVE_DATE_TYPES = ['date', 'month', 'week', 'time', 'datetime-local'];
+
+  // 解析信息库里的日期值 → { year, month, day }；day 缺失时为 0（纯年月）
+  function parseDateParts(value) {
+    const s = String(value == null ? '' : value).trim();
+    if (!s) return null;
+    const m = s.match(/(\d{4})\s*[-/.年]\s*(\d{1,2})(?:\s*[-/.月]\s*(\d{1,2}))?/);
+    if (!m) return null;
+    const year = +m[1], month = +m[2], day = m[3] ? +m[3] : 0;
+    if (month < 1 || month > 12) return null;
+    if (day && (day < 1 || day > 31)) return null;
+    return { year, month, day };
+  }
+
+  // 原生日期输入需要的格式（type=date 必须是 YYYY-MM-DD）
+  function nativeDateValue(type, value) {
+    const p = parseDateParts(value);
+    if (!p) return String(value || '');
+    const mm = String(p.month).padStart(2, '0');
+    const dd = String(p.day || 1).padStart(2, '0');
+    if (type === 'month') return `${p.year}-${mm}`;
+    if (type === 'time') {
+      const t = String(value || '').match(/(\d{1,2}):(\d{2})/);
+      return t ? `${String(+t[1]).padStart(2, '0')}:${t[2]}` : '';
+    }
+    if (type === 'datetime-local') return `${p.year}-${mm}-${dd}T00:00`;
+    if (type === 'week') return `${p.year}-W01`;
+    return `${p.year}-${mm}-${dd}`;
+  }
+
+  function visibleDatePanel() {
+    const sels = ['.el-picker-panel', '.ant-picker-dropdown', '.ant-picker-panel-container', '.flatpickr-calendar'];
+    for (const sel of sels) {
+      const list = Array.from(document.querySelectorAll(sel)).filter((p) => p.offsetParent !== null);
+      if (list.length) return list[list.length - 1];
+    }
+    return null;
+  }
+
+  // 当前弹出面板正在显示的表：year / month / date / ''
+  function datePanelMode(panel) {
+    if (!panel) return '';
+    const has = (sel) => Array.from(panel.querySelectorAll(sel)).some((x) => x.offsetParent !== null);
+    if (has('.el-year-table, .ant-picker-year-panel')) return 'year';
+    if (has('.el-month-table, .ant-picker-month-panel')) return 'month';
+    if (has('.el-date-table, .ant-picker-date-panel')) return 'date';
+    return '';
+  }
+
+  function clickVisible(el) {
+    if (!el) return false;
+    try { el.click(); } catch (e) { return false; }
+    return true;
+  }
+
+  // 切到「年」表（若已在年表则直接返回）
+  async function openDateYearTable(panel) {
+    if (datePanelMode(panel) === 'year') return true;
+    let btn = Array.from(panel.querySelectorAll('.ant-picker-year-btn')).find((b) => isShown(b));
+    if (!btn) {
+      btn = Array.from(panel.querySelectorAll('.el-date-picker__header-label'))
+        .find((b) => b.offsetParent !== null && /年/.test(b.textContent));
+    }
+    if (!btn) return false;
+    clickVisible(btn);
+    await sleep(60);
+    return datePanelMode(panel) === 'year';
+  }
+
+  // 切到「月」表
+  async function openDateMonthTable(panel) {
+    if (datePanelMode(panel) === 'month') return true;
+    let btn = Array.from(panel.querySelectorAll('.ant-picker-month-btn')).find((b) => isShown(b));
+    if (!btn) {
+      btn = Array.from(panel.querySelectorAll('.el-date-picker__header-label'))
+        .find((b) => b.offsetParent !== null && /月/.test(b.textContent));
+    }
+    if (!btn) return false;
+    clickVisible(btn);
+    await sleep(60);
+    return datePanelMode(panel) === 'month';
+  }
+
+  // 在年表里点选目标年份（自动翻页/翻年代）
+  async function pickYearCell(panel, year) {
+    for (let i = 0; i < 14; i++) {
+      const cells = [];
+      panel.querySelectorAll('.el-year-table td').forEach((td) => {
+        if (td.offsetParent === null || /disabled/.test(td.className)) return;
+        const a = td.querySelector('a') || td;
+        if (String(a.textContent).replace(/[^\d]/g, '') === String(year)) cells.push(a);
+      });
+      panel.querySelectorAll('.ant-picker-year-panel .ant-picker-cell').forEach((td) => {
+        if (td.offsetParent === null || /disabled/.test(td.className)) return;
+        const inner = td.querySelector('.ant-picker-cell-inner') || td;
+        if (String(inner.textContent).replace(/[^\d]/g, '') === String(year)) cells.push(inner);
+      });
+      if (cells.length) { clickVisible(cells[0]); await sleep(80); return true; }
+
+      // 目标不在当前页：按显示的年份范围决定翻上一页/下一页
+      const shown = [];
+      panel.querySelectorAll('.el-year-table td, .ant-picker-year-panel .ant-picker-cell').forEach((td) => {
+        if (td.offsetParent === null) return;
+        const n = parseInt(String(td.textContent).replace(/[^\d]/g, ''), 10);
+        if (n >= 1900 && n <= 2200) shown.push(n);
+      });
+      if (!shown.length) return false;
+      const min = Math.min.apply(null, shown), max = Math.max.apply(null, shown);
+      let nav = null;
+      if (year < min) nav = panel.querySelector('.ant-picker-header-super-prev-btn, .el-date-picker__prev-btn, .el-picker-panel__icon-btn.prev');
+      if (year > max) nav = panel.querySelector('.ant-picker-header-super-next-btn, .el-date-picker__next-btn, .el-picker-panel__icon-btn.next');
+      if (!nav) return false;
+      clickVisible(nav);
+      await sleep(80);
+    }
+    return false;
+  }
+
+  // 在月表里点选目标月份
+  async function pickMonthCell(panel, month) {
+    const targets = [String(month) + '月', String(month), String(month).padStart(2, '0')];
+    const cells = [];
+    panel.querySelectorAll('.el-month-table td').forEach((td) => {
+      if (td.offsetParent === null || /disabled/.test(td.className)) return;
+      const a = td.querySelector('a') || td;
+      const n = parseInt(String(a.textContent).replace(/[^\d]/g, ''), 10);
+      if (n === month) cells.push(a);
+    });
+    panel.querySelectorAll('.ant-picker-month-panel .ant-picker-cell').forEach((td) => {
+      if (td.offsetParent === null || /disabled/.test(td.className)) return;
+      const inner = td.querySelector('.ant-picker-cell-inner') || td;
+      const n = parseInt(String(inner.textContent).replace(/[^\d]/g, ''), 10);
+      if (n === month) cells.push(inner);
+    });
+    if (cells.length) { clickVisible(cells[0]); await sleep(80); return true; }
+    return false;
+  }
+
+  // 在日表里点选目标日（只在当月有效日期里点，避开上/下月灰色格子）
+  async function pickDayCell(panel, day) {
+    const cells = [];
+    panel.querySelectorAll('.el-date-table td').forEach((td) => {
+      if (td.offsetParent === null) return;
+      if (/prev-month|next-month|disabled/.test(td.className)) return;
+      const span = td.querySelector('span') || td;
+      if (parseInt(String(span.textContent).trim(), 10) === day) cells.push(span);
+    });
+    panel.querySelectorAll('.ant-picker-date-panel .ant-picker-cell-in-view').forEach((td) => {
+      if (td.offsetParent === null || /disabled/.test(td.className)) return;
+      const inner = td.querySelector('.ant-picker-cell-inner') || td;
+      if (parseInt(String(inner.textContent).trim(), 10) === day) cells.push(inner);
+    });
+    if (!cells.length) return false;
+    clickVisible(cells[0]);
+    await sleep(100);
+    return true;
+  }
+
+  // 面板底部「确定 / OK」：很多日期控件选了日期还会停在浮层里，必须点确认才生效
+  async function confirmDatePanel(panel) {
+    const btns = Array.from(panel.querySelectorAll('button, .el-button, .ant-btn'));
+    const ok = btns.find((b) => b.offsetParent !== null && !b.disabled
+      && /^(确定|确认|完成|ok|confirm|apply)$/i.test(String(b.textContent).trim()));
+    if (ok) { clickVisible(ok); await sleep(100); return true; }
+    return false;
+  }
+
+  // 收起残留浮层（避免挡住后续字段）
+  async function closeDatePanel(panel) {
+    if (panel && panel.offsetParent !== null) {
+      document.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Escape', keyCode: 27 }));
+      await sleep(40);
+      if (panel.offsetParent !== null) { try { document.body.click(); } catch (e) { /* ignore */ } }
+    }
+  }
+
+  // 组件化日期选择：展开面板 → 选年 → 选月 → 选日 → 点「确定」→ 校验输入框有值
+  async function fillDatePicker(el, value) {
+    const target = parseDateParts(value);
+    if (!target) return false;
+    try {
+      el.scrollIntoView({ block: 'center' });
+      el.focus();
+      el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      el.click();
+
+      const opened = await waitFor(() => !!visibleDatePanel(), 900, 50);
+      if (!opened) {
+        // 面板没弹出：可编辑输入框就直接写入并触发校验事件
+        if (!el.readOnly) {
+          setNativeValue(el, value);
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+          el.dispatchEvent(new Event('change', { bubbles: true }));
+          el.dispatchEvent(new Event('blur', { bubbles: true }));
+          return String(el.value || '').trim() !== '';
+        }
+        return false;
+      }
+      await sleep(60);
+      const panel = visibleDatePanel();
+      // 日期范围选择器结构不同，保守放弃（交给手选），避免只填一半
+      if (/el-date-range-picker|ant-picker-range|el-daterange/.test(panel.className)) {
+        await closeDatePanel(panel);
+        return false;
+      }
+
+      let mode = datePanelMode(panel);
+      if (!mode) { await closeDatePanel(panel); return false; }
+
+      // 年 → 月 → 日（月选择器到月为止，年选择器到年为止）
+      if (mode === 'year') {
+        await pickYearCell(panel, target.year);
+      } else {
+        if (await openDateYearTable(panel)) {
+          await pickYearCell(panel, target.year);
+          // Element UI 选完年会回到日表，需要再切到月表；Ant Design 会自动进入月表
+          if (datePanelMode(panel) === 'date') await openDateMonthTable(panel);
+        }
+        mode = datePanelMode(panel);
+        if (mode === 'month') await pickMonthCell(panel, target.month);
+        mode = datePanelMode(panel);
+        if (mode === 'date') {
+          // 只有年月时补 1 号，保证控件能落到具体某天
+          await pickDayCell(panel, target.day || 1);
+        }
+      }
+
+      await confirmDatePanel(panel);
+      await sleep(60);
+      // 有些面板点击日期后不会自动收起，留着会挡住后续字段
+      if (panel.offsetParent !== null) await closeDatePanel(panel);
+      const v = String(el.value || '').trim();
+      return !!v;
+    } catch (e) {
+      try { document.body.click(); } catch (_) { /* ignore */ }
+      return false;
+    }
+  }
+
   async function fillElement(el, value) {
     const tag = el.tagName.toLowerCase();
     const type = (el.getAttribute('type') || '').toLowerCase();
+
+    // 原生日期/时间输入：转成 input 要求的格式再写值
+    if (tag === 'input' && NATIVE_DATE_TYPES.indexOf(type) >= 0) {
+      el.focus();
+      setNativeValue(el, nativeDateValue(type, value));
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+      el.dispatchEvent(new Event('blur', { bubbles: true }));
+      return String(el.value || '').trim() !== '';
+    }
+
+    // 组件化日期选择器：单独走面板点选 + 点「确定」
+    const datePh = String(el.getAttribute('placeholder') || '');
+    if (tag === 'input' && (el.closest('.el-date-editor,.el-date-picker,.ant-picker')
+      || /日期|年月|yyyy|年-月|年月日/i.test(datePh))) {
+      return await fillDatePicker(el, value);
+    }
 
     // Element UI / 组件化下拉：走异步安全点选
     if (AH_Matcher.isComponentSelect && AH_Matcher.isComponentSelect(el)) {
@@ -173,6 +430,181 @@
     return true;
   }
 
+  // ---------- 自动添加可重复条目的新行（多段教育 / 工作 / 项目 / 奖项…） ----------
+  // 页面常见做法：只渲染 1 条空行 + 一个「添加」按钮。这里在填充前按信息库条目数
+  // 自动点「添加」，直到行数够用（或按钮点不动为止）。
+  const GROUP_KEYWORDS = {
+    education: /教育|学校|学历|院校/,
+    work: /工作|实习|职业|任职/,
+    project: /项目/,
+    award: /奖|荣誉|获奖/,
+    family: /家庭|成员|亲属|父母/,
+  };
+
+  function groupKeywordRe(groupKey, groups) {
+    if (GROUP_KEYWORDS[groupKey]) return GROUP_KEYWORDS[groupKey];
+    const g = (groups || []).find((x) => x.key === groupKey);
+    const core = g ? String(g.label || '').replace(/(经历|信息|情况|列表|记录)/g, '').trim() : '';
+    if (core.length < 2) return null;
+    return new RegExp(core.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  }
+
+  function isShown(el) {
+    if (!el || el.offsetParent === null) return false;
+    const st = getComputedStyle(el);
+    return st.display !== 'none' && st.visibility !== 'hidden';
+  }
+
+  function visibleDialog() {
+    const sels = ['.el-dialog__wrapper', '.el-overlay', '.ant-modal-wrap', '[role="dialog"]'];
+    for (const sel of sels) {
+      const d = Array.from(document.querySelectorAll(sel)).find((x) => isShown(x) && x.getBoundingClientRect().height > 40);
+      if (d) return d;
+    }
+    return null;
+  }
+
+  async function dismissDialog() {
+    const d = visibleDialog();
+    if (!d) return;
+    const closeBtn = d.querySelector('.el-dialog__headerbtn, .ant-modal-close, [aria-label="Close"]');
+    if (closeBtn) { clickVisible(closeBtn); await sleep(120); }
+    if (visibleDialog()) {
+      document.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Escape', keyCode: 27 }));
+      await sleep(120);
+    }
+  }
+
+  // 点「添加」后若弹出下拉菜单（选择要添加的类型），优先点与分组关键词匹配的项
+  async function pickAddMenuOption(groupKey, groups) {
+    const items = Array.from(document.querySelectorAll(
+      '.el-dropdown-menu__item, .ant-dropdown-menu-item, .el-select-dropdown__item, [role="menuitem"]'
+    )).filter((i) => isShown(i) && !/is-disabled|disabled/.test(i.className));
+    if (!items.length) return false;
+    const kw = groupKeywordRe(groupKey, groups);
+    const hit = kw ? items.find((i) => kw.test(i.textContent)) : (items.length === 1 ? items[0] : null);
+    if (!hit) {
+      document.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Escape', keyCode: 27 }));
+      await sleep(60);
+      return false;
+    }
+    clickVisible(hit);
+    await sleep(120);
+    return true;
+  }
+
+  // 找某分组某区块的「添加」按钮（宁可找不到，也不点错无关按钮）
+  function findAddButton(scope, groupKey, section, headings, groups, requireKeyword) {
+    const kw = groupKeywordRe(groupKey, groups);
+    const btns = Array.from(scope.querySelectorAll('button, a, [role="button"], input[type="button"]'));
+    let best = null;
+    const seen = new Set();
+    for (const b of btns) {
+      if (seen.has(b)) continue;
+      seen.add(b);
+      if (!isShown(b) || b.disabled || /is-disabled|disabled/.test(b.className || '')) continue;
+      const text = String(b.textContent || b.value || '').replace(/\s+/g, ' ').trim();
+      if (!text || text.length > 24) continue;
+      if (!/添加|新增|增加|add|＋|\+/i.test(text)) continue;
+      if (/删除|移除|清空|remove|delete|取消|cancel/i.test(text)) continue;
+      const kwHit = !!kw && kw.test(text);
+      if (requireKeyword && !kwHit) continue;
+      const secHit = !!section && AH_Matcher.sectionKeyOf(b, headings) === section;
+      let score = 0;
+      if (secHit) score += 3;
+      if (kwHit) score += 2;
+      if (/添加|新增|增加/.test(text)) score += 1;
+      if (b.tagName === 'BUTTON' || b.getAttribute('role') === 'button') score += 1;
+      if (!best || score > best.score) best = { el: b, score };
+    }
+    return best && best.score >= 2 ? best.el : null;
+  }
+
+  // 统计某分组在某区块内已渲染出的「行数」（取各字段出现次数的最大值）
+  function countRepeatRows(scope, groupKey, section, repeatFields, headings) {
+    const counts = {};
+    for (const el of AH_Matcher.collectFormElements(scope)) {
+      const m = AH_Matcher.matchElement(el, repeatFields);
+      if (!m || m.confidence < AH_Matcher.MIN_CONFIDENCE || m.groupKey !== groupKey) continue;
+      if (AH_Matcher.sectionKeyOf(el, headings) !== section) continue;
+      counts[m.fieldKey] = (counts[m.fieldKey] || 0) + 1;
+    }
+    const vals = Object.keys(counts).map((k) => counts[k]);
+    return vals.length ? Math.max.apply(null, vals) : 0;
+  }
+
+  // 需要补行的「区块 + 分组」任务；只在页面确实使用了该分组时才补
+  function collectAddJobs(scope, profile, groups, flatFields, headings) {
+    const repeatFields = flatFields.filter((f) => f.repeatable);
+    if (!repeatFields.length) return [];
+    const byKey = new Map(); // section|groupKey -> { section, groupKey, fields:Set, count }
+    for (const el of AH_Matcher.collectFormElements(scope)) {
+      const m = AH_Matcher.matchElement(el, repeatFields);
+      if (!m || m.confidence < AH_Matcher.MIN_CONFIDENCE) continue;
+      const section = AH_Matcher.sectionKeyOf(el, headings);
+      const key = section + '|' + m.groupKey;
+      let job = byKey.get(key);
+      if (!job) { job = { section, groupKey: m.groupKey, fields: new Set(), count: 0 }; byKey.set(key, job); }
+      job.fields.add(m.fieldKey);
+      job.count += 1;
+    }
+
+    const jobs = [];
+    for (const job of byKey.values()) {
+      const kw = groupKeywordRe(job.groupKey, groups);
+      const sectionLooksRight = !!job.section && !!kw && kw.test(job.section);
+      // 只有「像一条记录」（多个字段）或「同字段出现多次」或区块标题对得上，才认为该区块是可重复条目
+      if (!sectionLooksRight && job.fields.size < 2 && job.count < 2) continue;
+      const target = AH_Matcher.entriesForSection(profile, job.groupKey, job.section).length;
+      const existing = countRepeatRows(scope, job.groupKey, job.section, repeatFields, headings);
+      if (target > existing) jobs.push({ groupKey: job.groupKey, section: job.section, existing, target });
+    }
+    return jobs;
+  }
+
+  async function autoAddRepeatRows(scope, profile, groups, flatFields) {
+    const headings = AH_Matcher.collectSectionHeadings(scope.ownerDocument || document);
+    let jobs;
+    try { jobs = collectAddJobs(scope, profile, groups, flatFields, headings); } catch (e) { return 0; }
+    if (!jobs.length) return 0;
+
+    const repeatFields = flatFields.filter((f) => f.repeatable);
+    const groupsPerSection = new Map();
+    for (const job of jobs) {
+      const arr = groupsPerSection.get(job.section) || [];
+      arr.push(job.groupKey);
+      groupsPerSection.set(job.section, arr);
+    }
+
+    let added = 0;
+    const MAX_ADD = 30; // 防御：单次最多补 30 行
+    for (const job of jobs) {
+      if (added >= MAX_ADD) break;
+      let existing = job.existing;
+      const target = Math.min(job.target, 30);
+      let guard = 0;
+      while (existing < target && added < MAX_ADD && guard < 30) {
+        guard += 1;
+        const requireKeyword = (groupsPerSection.get(job.section) || []).length > 1;
+        const btn = findAddButton(scope, job.groupKey, job.section, headings, groups, requireKeyword);
+        if (!btn) break;
+        const before = existing;
+        clickVisible(btn);
+        await sleep(60);
+        await pickAddMenuOption(job.groupKey, groups);
+        const grew = await waitFor(() => countRepeatRows(scope, job.groupKey, job.section, repeatFields, headings) > before, 1600, 80);
+        if (!grew) {
+          // 可能是弹窗式新增：当前不支持在弹窗里逐条填写，关掉避免挡住页面
+          await dismissDialog();
+          break;
+        }
+        existing = countRepeatRows(scope, job.groupKey, job.section, repeatFields, headings);
+        added += 1;
+      }
+    }
+    return added;
+  }
+
   // ---------- 执行一键填充 ----------
   // 执行一个填充计划（一键填写 / 选区填写共用）。返回结果汇总。
   async function applyPlan(plan) {
@@ -183,20 +615,21 @@
     for (const item of plan.toFill) {
       let ok = false;
       try { ok = await fillElement(item.el, item.value); } catch (e) { ok = false; }
+      const label = item.repeatIndex > 0 ? `${item.label}（第${item.repeatIndex + 1}条）` : item.label;
       if (ok) {
-        filledFields.push({ label: item.label, value: item.value, isSelect: !!item.isSelect });
+        filledFields.push({ label, value: item.value, isSelect: !!item.isSelect });
         flash(item.el, true);
       } else if (item.isSelect) {
-        selectFailed.push({ label: item.label, suggest: item.value });
+        selectFailed.push({ label, suggest: item.value });
         flash(item.el, false);
       } else {
-        otherFailed.push({ label: item.label });
+        otherFailed.push({ label });
         flash(item.el, false);
       }
     }
     lastPlan = plan;
     // 合并 needManual：原本信息库没值的 + 下拉没自动选上的
-    const needManual = plan.needManual.map((x) => ({ fieldKey: x.fieldKey, groupKey: x.groupKey, label: x.label, reason: x.reason, suggest: x.suggest || '' }));
+    const needManual = plan.needManual.map((x) => ({ fieldKey: x.fieldKey, groupKey: x.groupKey, label: x.label, reason: x.reason, suggest: x.suggest || '', repeatIndex: x.repeatIndex }));
     for (const s of selectFailed) needManual.push({ label: s.label, reason: 'select', suggest: s.suggest });
     return {
       filled: filledFields.length,
@@ -212,9 +645,12 @@
       return { filled: 0, needManual: [], error: 'empty_profile' };
     }
     // 收集本 frame + 同源子 frame 的元素，统一在顶层构建计划（含自定义字段）
-    const effFields = await getEffectiveFlatFields();
-    const plan = AH_Matcher.buildFillPlan(document, profile, effFields);
-    return await applyPlan(plan);
+    const eff = await getEffective();
+    const added = await autoAddRepeatRows(document, profile, eff.groups, eff.flatFields);
+    const plan = AH_Matcher.buildFillPlan(document, profile, eff.flatFields);
+    const r = await applyPlan(plan);
+    r.added = added;
+    return r;
   }
 
   // 在指定根元素范围内填充（选区填写用）
@@ -223,9 +659,12 @@
     if (!profile || Object.keys(profile).length === 0) {
       return { filled: 0, needManual: [], error: 'empty_profile' };
     }
-    const effFields = await getEffectiveFlatFields();
-    const plan = AH_Matcher.buildFillPlan(scope, profile, effFields);
-    return await applyPlan(plan);
+    const eff = await getEffective();
+    const added = await autoAddRepeatRows(scope, profile, eff.groups, eff.flatFields);
+    const plan = AH_Matcher.buildFillPlan(scope, profile, eff.flatFields);
+    const r = await applyPlan(plan);
+    r.added = added;
+    return r;
   }
 
   // 取元素的「最佳标签」用于发给 AI（权重最高的线索；退回 placeholder/name）
@@ -240,16 +679,17 @@
     return el.getAttribute('placeholder') || el.getAttribute('name') || el.id || '';
   }
 
-  // 从 profile 按 "group.field" 取值（标量取对象字段；可重复取第 0 条）
-  function profileValueByKey(profile, groups, fullKey) {
+  // 从 profile 按 "group.field" 取值（标量取对象字段；可重复取第 index 条，缺省第 0 条）
+  function profileValueByKey(profile, groups, fullKey, index) {
     const [gk, fk] = String(fullKey).split('.');
     if (!gk || !fk) return '';
     const g = groups.find((x) => x.key === gk);
     const data = profile[gk];
     if (!data) return '';
     if (g && g.repeatable) {
-      if (Array.isArray(data) && data[0]) return data[0][fk] || '';
-      return '';
+      if (!Array.isArray(data)) return '';
+      const i = Number.isInteger(index) && index >= 0 ? index : 0;
+      return (data[i] && data[i][fk]) || '';
     }
     return data[fk] || '';
   }
@@ -267,9 +707,11 @@
     const eff = await getEffective();
     const effFields = eff.flatFields;
 
-    // 1) 先跑普通填充
+    // 1) 先补足可重复条目的行数，再跑普通填充
+    const added = await autoAddRepeatRows(root, profile, eff.groups, effFields);
     const plan = AH_Matcher.buildFillPlan(root, profile, effFields);
     const baseResult = await applyPlan(plan);
+    baseResult.added = added;
     const filledEls = new Set(plan.toFill.map((t) => t.el));
 
     // 2) 收集剩余「未匹配/低置信」元素
@@ -302,18 +744,37 @@
       return { base: baseResult, aiError: e.message };
     }
 
-    // 4) 按映射取值并填充（有值才填）
+    // 4) 按映射取值并填充（有值才填）；可重复字段按区块取对应条目（奖项区分竞赛/奖学金）
     const aiFields = [];
+    const aiRepeatSeen = new Map(); // 'section|group.field' -> 已出现次数
+    const headings = AH_Matcher.collectSectionHeadings(document);
     for (const mp of mappings) {
       const el = idMap.get(mp.pageId);
       if (!el) continue;
-      const value = profileValueByKey(profile, eff.groups, mp.fieldKey);
+      const [gk, fk] = String(mp.fieldKey).split('.');
+      const grp = eff.groups.find((g) => g.key === gk);
+      let value = '';
+      let repeatIndex = 0;
+      if (grp && grp.repeatable) {
+        const section = AH_Matcher.sectionKeyOf(el, headings);
+        const rk = section + '|' + mp.fieldKey;
+        const pos = aiRepeatSeen.get(rk) || 0;
+        aiRepeatSeen.set(rk, pos + 1);
+        const list = AH_Matcher.entriesForSection(profile, gk, section);
+        const hit = list[pos];
+        if (!hit) continue;
+        value = AH_Matcher.repeatEntryValue(hit.entry, fk);
+        repeatIndex = hit.index;
+      } else {
+        value = profileValueByKey(profile, eff.groups, mp.fieldKey);
+      }
       if (!value || !String(value).trim()) continue;
       let ok = false;
       try { ok = await fillElement(el, value); } catch (e) { ok = false; }
       if (ok) {
         const fd = effFields.find((f) => f.groupKey + '.' + f.key === mp.fieldKey);
-        aiFields.push({ label: fd ? fd.label : mp.fieldKey, value });
+        const baseLabel = fd ? fd.label : mp.fieldKey;
+        aiFields.push({ label: repeatIndex > 0 ? `${baseLabel}（第${repeatIndex + 1}条）` : baseLabel, value });
         flash(el, true);
       }
     }
@@ -337,13 +798,15 @@
     for (const item of lastPlan.needManual) {
       const val = (item.el.value || '').trim();
       if (!val) continue;
-      // 写回信息库（标量分组直接存；可重复分组写第 0 条）
+      // 写回信息库（标量分组直接存；可重复分组写入对应第 n 条）
       const field = effFields.find((f) => f.key === item.fieldKey && f.groupKey === item.groupKey);
       if (!field) continue;
       if (field.repeatable) {
-        profile[item.groupKey] = profile[item.groupKey] || [{}];
-        if (!profile[item.groupKey][0]) profile[item.groupKey][0] = {};
-        profile[item.groupKey][0][item.fieldKey] = val;
+        const idx = Number.isInteger(item.repeatIndex) && item.repeatIndex >= 0 ? item.repeatIndex : 0;
+        if (!Array.isArray(profile[item.groupKey])) profile[item.groupKey] = [];
+        while (profile[item.groupKey].length <= idx) profile[item.groupKey].push({});
+        if (!profile[item.groupKey][idx]) profile[item.groupKey][idx] = {};
+        profile[item.groupKey][idx][item.fieldKey] = val;
       } else {
         profile[item.groupKey] = profile[item.groupKey] || {};
         profile[item.groupKey][item.fieldKey] = val;
@@ -407,6 +870,9 @@
     const elements = AH_Matcher.collectFormElements(document);
     const savedLabels = [];
     const unknown = []; // 未能对应到信息库任何字段的 → 回传供用户决定是否加入
+    // 可重复分组：同一区块里页面上同字段第 n 个有值的输入 → 写回信息库第 n 条（避免全部覆盖第 0 条）
+    const headings = AH_Matcher.collectSectionHeadings(document);
+    const repeatSeen = new Map(); // 'section|group.field' -> 已写回条数
 
     for (const el of elements) {
       const val = (el.value || '').trim();
@@ -425,8 +891,17 @@
         continue;
       }
       if (m.repeatable) {
-        profile[m.groupKey] = Array.isArray(profile[m.groupKey]) && profile[m.groupKey].length ? profile[m.groupKey] : [{}];
-        profile[m.groupKey][0][m.fieldKey] = val;
+        const section = AH_Matcher.sectionKeyOf(el, headings);
+        const rk = section + '|' + m.groupKey + '.' + m.fieldKey;
+        const pos = repeatSeen.get(rk) || 0;
+        repeatSeen.set(rk, pos + 1);
+        const list = AH_Matcher.entriesForSection(profile, m.groupKey, section);
+        const hit = list[pos];
+        const idx = hit ? hit.index : pos;
+        if (!Array.isArray(profile[m.groupKey])) profile[m.groupKey] = [];
+        while (profile[m.groupKey].length <= idx) profile[m.groupKey].push({});
+        if (!profile[m.groupKey][idx]) profile[m.groupKey][idx] = {};
+        profile[m.groupKey][idx][m.fieldKey] = val;
       } else {
         profile[m.groupKey] = profile[m.groupKey] || {};
         profile[m.groupKey][m.fieldKey] = val;
@@ -853,6 +1328,7 @@
       return;
     }
     let html = `<div class="ah-ok">✓ 已自动填 ${r.filled} 个字段</div>`;
+    if (r.added) html += `<div class="ah-sub">＋ 已自动添加 ${r.added} 条空白条目后再填入，请核对。</div>`;
     if (r.filledFields && r.filledFields.length)
       html += `<div class="ah-fields">${r.filledFields.map((f) => {
         const label = typeof f === 'string' ? f : f.label;

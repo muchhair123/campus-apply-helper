@@ -34,6 +34,7 @@
       <div id="profile-form"></div>
     </section>
     <section class="panel" id="panel-applications">
+      <div id="apps-dashboard" class="dash"></div>
       <div class="apps-toolbar">
         <input type="text" class="search" id="apps-search" placeholder="搜索公司 / 岗位…" />
         <select id="apps-filter-status">
@@ -50,6 +51,14 @@
     <span class="status" id="save-status"></span>
     <button class="btn" id="btn-reset">撤销修改</button>
     <button class="btn primary" id="btn-save">保存信息库</button>
+  </div>
+
+  <!-- options.js 初始化会读取 AI 设置控件；测试页用隐藏占位，避免 init 中断 -->
+  <div style="display:none">
+    <input id="ai-baseurl" /><input id="ai-apikey" /><input id="ai-model" />
+    <input type="checkbox" id="ai-enabled" />
+    <span id="ai-status"></span>
+    <button id="btn-ai-save"></button><button id="btn-ai-test"></button>
   </div>
 
   <script src="../lib/profile-schema.js"></script>

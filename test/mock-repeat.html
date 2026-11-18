@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>可重复条目（多奖项 / 竞赛获奖与奖学金分开）填充测试</title>
+  <style>
+    body { font-family: sans-serif; max-width: 780px; margin: 20px auto; }
+    .row { margin: 8px 0; }
+    .row label { display: inline-block; width: 96px; }
+    input { padding: 5px; }
+    #out { background: #f6f8fa; padding: 10px; border-radius: 6px; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <h1>可重复条目填充测试</h1>
+
+  <h2>基本信息</h2>
+  <div class="row"><label for="name">姓名</label><input id="name" data-k="name" type="text"></div>
+
+  <h2>教育经历（3 条）</h2>
+  <div class="row"><label for="e1s">学校</label><input id="e1s" data-k="e1s"></div>
+  <div class="row"><label for="e1m">专业</label><input id="e1m" data-k="e1m"></div>
+  <div class="row"><label for="e1i">入学时间</label><input id="e1i" data-k="e1i"></div>
+  <div class="row"><label for="e1g">毕业时间</label><input id="e1g" data-k="e1g"></div>
+  <div class="row"><label for="e2s">学校</label><input id="e2s" data-k="e2s"></div>
+  <div class="row"><label for="e2m">专业</label><input id="e2m" data-k="e2m"></div>
+  <div class="row"><label for="e2i">入学时间</label><input id="e2i" data-k="e2i"></div>
+  <div class="row"><label for="e2g">毕业时间</label><input id="e2g" data-k="e2g"></div>
+  <div class="row"><label for="e3s">学校</label><input id="e3s" data-k="e3s"></div>
+  <div class="row"><label for="e3m">专业</label><input id="e3m" data-k="e3m"></div>
+
+  <!-- 混合奖项区块：不区分类别，按信息库顺序全填 -->
+  <h2>奖项荣誉（10 条）</h2>
+  <div id="allAwards"></div>
+
+  <!-- 竞赛获奖区块：应排除奖学金条目 -->
+  <h2>竞赛获奖</h2>
+  <div id="competition"></div>
+
+  <!-- 奖学金区块：只应填奖学金条目 -->
+  <h2>奖学金</h2>
+  <div id="scholarship"></div>
+
+  <h2>填充结果（页面实际填入值）</h2>
+  <pre id="out">（未运行）</pre>
+
+  <script src="mock-chrome.js"></script>
+  <script>
+    // 生成一个多条目区块：每个条目含 奖项名称 / 获奖时间 / 级别
+    function makeSection(containerId, prefix, count) {
+      const wrap = document.getElementById(containerId);
+      for (let i = 1; i <= count; i++) {
+        ['n', 'd', 'l'].forEach((suffix) => {
+          const label = suffix === 'n' ? '奖项名称' : suffix === 'd' ? '获奖时间' : '级别';
+          const row = document.createElement('div');
+          row.className = 'row';
+          const id = prefix + i + suffix;
+          row.innerHTML = `<label for="${id}">${label}</label><input id="${id}" data-k="${id}">`;
+          wrap.appendChild(row);
+        });
+      }
+    }
+    makeSection('allAwards', 'aw', 10);
+    makeSection('competition', 'cn', 8);
+    makeSection('scholarship', 'sn', 2);
+
+    // 预置信息库：10 条奖项（其中 2 条奖学金，且与竞赛奖项交错排列）
+    const award = [
+      { awardName: '数学建模竞赛', awardDate: '2024-05', awardLevel: '国家级' },
+      { awardName: '蓝桥杯竞赛', awardDate: '2024-04', awardLevel: '省级' },
+      { awardName: '国家奖学金', awardDate: '2023-12', awardLevel: '国家级' },
+      { awardName: '挑战杯竞赛', awardDate: '2023-11', awardLevel: '省级' },
+      { awardName: 'ACM 竞赛', awardDate: '2023-10', awardLevel: '校级' },
+      { awardName: '校级奖学金', awardDate: '2023-09', awardLevel: '校级' },
+      { awardName: '英语竞赛', awardDate: '2023-06', awardLevel: '校级' },
+      { awardName: '编程竞赛', awardDate: '2023-05', awardLevel: '院级' },
+      { awardName: '创新创业竞赛', awardDate: '2023-04', awardLevel: '省级' },
+      { awardName: '物理竞赛', awardDate: '2023-03', awardLevel: '校级' },
+    ];
+    chrome.storage.local.set({
+      profile: {
+        basic: { name: '张三' },
+        education: [
+          { school: '清华大学', major: '计算机', enrollDate: '2018-09', graduateDate: '2022-06' },
+          { school: '北京大学', major: '软件工程', enrollDate: '2022-09', graduateDate: '2025-06' },
+          { school: '某中学', major: '理科', enrollDate: '2015-09', graduateDate: '2018-06' },
+        ],
+        award,
+      },
+    });
+  </script>
+  <script src="../lib/profile-schema.js"></script>
+  <script src="../lib/field-matcher.js"></script>
+  <script src="../content/content.js"></script>
+  <script>
+    // 打开侧边栏 → 点「一键填写」→ 收集页面实际填入值
+    window.__run = async function () {
+      window.__dispatchMessage({ type: 'TOGGLE_SIDEBAR' });
+      const host = document.getElementById('__ah_sidebar_host__');
+      const btn = host.shadowRoot.querySelector('.ah-fill');
+      btn.click();
+      await new Promise((r) => setTimeout(r, 600));
+
+      const values = {};
+      document.querySelectorAll('input[data-k]').forEach((el) => { values[el.dataset.k] = el.value; });
+      const pick = (prefix, count) => {
+        const names = [];
+        for (let i = 1; i <= count; i++) names.push(values[prefix + i + 'n']);
+        return names;
+      };
+      const result = {
+        allAwards: pick('aw', 10),
+        competition: pick('cn', 8),
+        scholarship: pick('sn', 2),
+        schools: [values.e1s, values.e2s, values.e3s],
+      };
+      document.getElementById('out').textContent = JSON.stringify({ result, values }, null, 2);
+      return result;
+    };
+  </script>
+</body>
+</html>

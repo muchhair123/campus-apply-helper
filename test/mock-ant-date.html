@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>Ant Design 日期控件填充测试</title>
+  <style>
+    body { font-family: sans-serif; max-width: 760px; margin: 20px auto; }
+    .row { margin: 10px 0; }
+    .row label { display: inline-block; width: 100px; }
+    input { padding: 5px; }
+    .ant-picker-dropdown { position: absolute; z-index: 9999; background: #fff; border: 1px solid #ccc; padding: 8px; }
+    .ant-picker-cell { display: inline-block; width: 42px; text-align: center; cursor: pointer; padding: 2px; }
+    .ant-picker-header button { margin: 0 4px; }
+    .ant-picker-footer { margin-top: 6px; text-align: right; }
+    #out { background: #f6f8fa; padding: 10px; border-radius: 6px; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <h1>Ant Design 日期控件填充测试</h1>
+
+  <h2>基本信息</h2>
+  <div class="row">
+    <label for="birth">出生日期</label>
+    <div class="ant-picker" style="display:inline-block"><div class="ant-picker-input">
+      <input id="birth" data-k="birth" readonly placeholder="请选择日期" style="width:160px">
+    </div></div>
+  </div>
+
+  <h2>教育经历</h2>
+  <div class="row">
+    <label for="enroll">入学时间</label>
+    <div class="ant-picker" style="display:inline-block"><div class="ant-picker-input">
+      <input id="enroll" data-k="enroll" readonly placeholder="请选择月份" style="width:160px">
+    </div></div>
+  </div>
+
+  <h2>填充结果</h2>
+  <pre id="out">（未运行）</pre>
+
+  <script src="mock-chrome.js"></script>
+  <script>
+    window.__okClicks = 0;
+
+    function setupAntPicker(wrap, input, kind) { // kind: 'date' | 'month'
+      const pad = (n) => String(n).padStart(2, '0');
+      let year = 2026, pendingMonth = 0, pendingDay = 0;
+      let visible = false;
+
+      const dd = document.createElement('div');
+      dd.className = 'ant-picker-dropdown';
+      dd.style.display = 'none';
+      document.body.appendChild(dd);
+      dd.innerHTML = `
+        <div class="ant-picker-panel-container"><div class="ant-picker-panel">
+          <div class="ant-picker-year-panel" style="display:none">
+            <div class="ant-picker-header">
+              <button class="ant-picker-header-super-prev-btn">«</button>
+              <div class="ant-picker-header-view"><button class="ant-picker-year-btn">2020-2029</button></div>
+              <button class="ant-picker-header-super-next-btn">»</button>
+            </div>
+            <div class="ant-picker-body"><table><tbody></tbody></table></div>
+          </div>
+          <div class="ant-picker-month-panel" style="display:none">
+            <div class="ant-picker-header">
+              <button class="ant-picker-header-prev-btn">‹</button>
+              <div class="ant-picker-header-view"><button class="ant-picker-year-btn"></button></div>
+              <button class="ant-picker-header-next-btn">›</button>
+            </div>
+            <div class="ant-picker-body"><table><tbody></tbody></table></div>
+          </div>
+          <div class="ant-picker-date-panel" style="display:none">
+            <div class="ant-picker-header">
+              <button class="ant-picker-header-prev-btn">‹</button>
+              <div class="ant-picker-header-view">
+                <button class="ant-picker-year-btn"></button>
+                <button class="ant-picker-month-btn"></button>
+              </div>
+              <button class="ant-picker-header-next-btn">›</button>
+            </div>
+            <div class="ant-picker-body"><table><tbody></tbody></table></div>
+          </div>
+          <div class="ant-picker-footer"><button class="ant-picker-ok">确定</button></div>
+        </div></div>`;
+
+      const yearPanel = dd.querySelector('.ant-picker-year-panel');
+      const monthPanel = dd.querySelector('.ant-picker-month-panel');
+      const datePanel = dd.querySelector('.ant-picker-date-panel');
+      const decade = (y) => y - (y % 10);
+
+      // 年代/年份翻页（真实 antd 行为，测试用简版）
+      yearPanel.querySelector('.ant-picker-header-super-prev-btn').addEventListener('click', () => { year = decade(year) - 10; show('year'); });
+      yearPanel.querySelector('.ant-picker-header-super-next-btn').addEventListener('click', () => { year = decade(year) + 10; show('year'); });
+      monthPanel.querySelector('.ant-picker-header-prev-btn').addEventListener('click', () => { year -= 1; show('month'); });
+      monthPanel.querySelector('.ant-picker-header-next-btn').addEventListener('click', () => { year += 1; show('month'); });
+      datePanel.querySelector('.ant-picker-header-prev-btn').addEventListener('click', () => { pendingMonth = Math.max(1, (pendingMonth || 1) - 1); show('date'); });
+      datePanel.querySelector('.ant-picker-header-next-btn').addEventListener('click', () => { pendingMonth = Math.min(12, (pendingMonth || 1) + 1); show('date'); });
+
+      function show(which) {
+        dd.style.display = 'block';
+        visible = true;
+        yearPanel.style.display = which === 'year' ? '' : 'none';
+        monthPanel.style.display = which === 'month' ? '' : 'none';
+        datePanel.style.display = which === 'date' ? '' : 'none';
+        if (which === 'year') {
+          const start = decade(year);
+          let html = '<tr>';
+          for (let i = 0; i < 10; i++) html += '<td class="ant-picker-cell"><div class="ant-picker-cell-inner">' + (start + i) + '</div></td>';
+          html += '</tr>';
+          yearPanel.querySelector('tbody').innerHTML = html;
+          yearPanel.querySelector('.ant-picker-year-btn').textContent = start + '-' + (start + 9);
+          yearPanel.querySelectorAll('td').forEach((td) => td.addEventListener('click', () => {
+            year = parseInt(td.textContent, 10);
+            show('month');
+          }));
+        }
+        if (which === 'month') {
+          monthPanel.querySelector('.ant-picker-year-btn').textContent = year;
+          monthPanel.querySelector('.ant-picker-year-btn').onclick = () => show('year');
+          let html = '';
+          for (let r = 0; r < 3; r++) {
+            html += '<tr>';
+            for (let c = 0; c < 4; c++) html += '<td class="ant-picker-cell"><div class="ant-picker-cell-inner">' + (r * 4 + c + 1) + '月</div></td>';
+            html += '</tr>';
+          }
+          monthPanel.querySelector('tbody').innerHTML = html;
+          monthPanel.querySelectorAll('td').forEach((td) => td.addEventListener('click', () => {
+            pendingMonth = parseInt(td.textContent, 10);
+            if (kind === 'month') commit();
+            else show('date');
+          }));
+        }
+        if (which === 'date') {
+          datePanel.querySelector('.ant-picker-year-btn').textContent = year;
+          datePanel.querySelector('.ant-picker-year-btn').onclick = () => show('year');
+          datePanel.querySelector('.ant-picker-month-btn').textContent = (pendingMonth || 1) + '月';
+          datePanel.querySelector('.ant-picker-month-btn').onclick = () => show('month');
+          let html = '<tr>';
+          for (let d = 1; d <= 31; d++) html += '<td class="ant-picker-cell ant-picker-cell-in-view"><div class="ant-picker-cell-inner">' + d + '</div></td>';
+          html += '</tr>';
+          datePanel.querySelector('tbody').innerHTML = html;
+          datePanel.querySelectorAll('td').forEach((td) => td.addEventListener('click', () => {
+            pendingDay = parseInt(td.textContent, 10);
+          }));
+        }
+      }
+
+      function commit() {
+        window.__okClicks += 1;
+        if (!pendingMonth) return;
+        let v = year + '-' + pad(pendingMonth);
+        if (kind === 'date' && pendingDay) v += '-' + pad(pendingDay);
+        input.value = v;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+        hide();
+      }
+      function hide() { dd.style.display = 'none'; visible = false; }
+
+      dd.querySelector('.ant-picker-ok').addEventListener('click', commit);
+      input.addEventListener('click', () => { if (!visible) show(kind === 'month' ? 'month' : 'date'); });
+      document.addEventListener('mousedown', (e) => {
+        if (!visible) return;
+        if (dd.contains(e.target) || e.target === input) return;
+        hide();
+      });
+    }
+
+    setupAntPicker(document.querySelector('#birth').closest('.ant-picker'), document.getElementById('birth'), 'date');
+    setupAntPicker(document.querySelector('#enroll').closest('.ant-picker'), document.getElementById('enroll'), 'month');
+
+    chrome.storage.local.set({
+      profile: {
+        basic: { birthDate: '2000-05-18' },
+        education: [{ school: '清华大学', enrollDate: '2018-09' }],
+      },
+    });
+  </script>
+  <script src="../lib/profile-schema.js"></script>
+  <script src="../lib/field-matcher.js"></script>
+  <script src="../content/content.js"></script>
+  <script>
+    window.__run = async function () {
+      window.__dispatchMessage({ type: 'TOGGLE_SIDEBAR' });
+      const host = document.getElementById('__ah_sidebar_host__');
+      host.shadowRoot.querySelector('.ah-fill').click();
+      await new Promise((r) => setTimeout(r, 2500));
+      const result = {
+        birth: document.getElementById('birth').value,
+        enroll: document.getElementById('enroll').value,
+        okClicks: window.__okClicks,
+      };
+      document.getElementById('out').textContent = JSON.stringify(result, null, 2);
+      return result;
+    };
+  </script>
+</body>
+</html>

@@ -257,25 +257,204 @@ $('#btn-reset').addEventListener('click', async () => {
 
 // ======================= 投递记录（tab2） =======================
 const STATUS_LIST = ['已投递', '笔试', '面试', 'offer', '挂了'];
-let appsCache = [];
+const STATUS_KEYS = { '已投递': 'blue', '笔试': 'amber', '面试': 'purple', 'offer': 'green', '挂了': 'gray' };
 
-async function renderApplications() {
-  appsCache = await AHStorage.getApplications();
+// 岗位方向：从岗位名（+备注）自动归类，命中顺序即优先级
+const DIRECTION_RULES = [
+  ['AI / Agent', /agent|大模型|llm|人工智能|ai\s*(工程师|应用|开发)|智能体/i],
+  ['数据', /数据|数仓|etl|数据分析|数据工程|bi\b|大数据/i],
+  ['算法', /算法|机器学习|深度学习|计算机视觉|\bcv\b|nlp|推荐系统/i],
+  ['后端', /后端|后台|服务端|java|golang|go开发|python开发|backend/i],
+  ['前端', /前端|全栈|web|vue|react|frontend/i],
+  ['测试', /测试|qa|质量保障/i],
+  ['运维', /运维|devops|sre|云原生|平台工程/i],
+];
+
+let appsCache = [];
+// 看板自身的筛选维度（状态沿用工具栏下拉框，搜索沿用工具栏输入框）
+const dashFilter = { range: 'all', direction: '', month: '', company: '' };
+let dashDim = 'direction';
+
+function escHtml(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+function attr(s) { return escHtml(s); }
+
+function parseDate(a) {
+  const d = new Date(String(a.date || '').slice(0, 10) + 'T00:00:00');
+  return isNaN(d.getTime()) ? null : d;
+}
+function inRange(a) {
+  if (dashFilter.range === 'all') return true;
+  const d = parseDate(a);
+  if (!d) return false;
+  const days = { '7': 7, '30': 30, '90': 90 }[dashFilter.range] || 0;
+  return (Date.now() - d.getTime()) <= days * 86400000 && d.getTime() <= Date.now() + 86400000;
+}
+function inferDirection(a) {
+  const text = (a.position || '') + ' ' + (a.note || '');
+  for (const [label, re] of DIRECTION_RULES) if (re.test(text)) return label;
+  return '其他';
+}
+function statusOf(a) { return STATUS_LIST.includes(a.status) ? a.status : (a.status || '其他'); }
+function monthOf(a) { return String(a.date || '').slice(0, 7) || '未知'; }
+
+// 时间范围内的数据（KPI / 趋势图用，保持总体视角）
+function scopedApps() { return appsCache.filter(inRange); }
+
+// 叠加所有筛选条件（表格 / 分布图用，支持点击图表下钻）
+function filteredApps() {
+  const kw = ($('#apps-search') && $('#apps-search').value || '').trim().toLowerCase();
+  const status = $('#apps-filter-status') ? $('#apps-filter-status').value : '';
+  return scopedApps().filter((a) => {
+    if (kw && !((a.company || '') + ' ' + (a.position || '')).toLowerCase().includes(kw)) return false;
+    if (status && statusOf(a) !== status) return false;
+    if (dashFilter.direction && inferDirection(a) !== dashFilter.direction) return false;
+    if (dashFilter.month && monthOf(a) !== dashFilter.month) return false;
+    if (dashFilter.company && (a.company || '') !== dashFilter.company) return false;
+    return true;
+  });
+}
+
+function countBy(list, keyFn) {
+  const m = new Map();
+  list.forEach((a) => { const k = keyFn(a) || '未知'; m.set(k, (m.get(k) || 0) + 1); });
+  return Array.from(m, ([label, count]) => ({ label, count }));
+}
+
+function barRows(items, total, type) {
+  if (!items.length) return '<div class="dash-empty">暂无数据</div>';
+  const max = Math.max(...items.map((x) => x.count), 1);
+  return items.slice(0, 8).map((x) => {
+    const pct = total ? Math.round(x.count / total * 100) : 0;
+    const w = Math.round(x.count / max * 100);
+    const sk = type === 'status' ? ' sk-' + (STATUS_KEYS[x.label] || 'gray') : '';
+    return `<button type="button" class="bar-row${sk}" data-dim="${type}" data-val="${attr(x.label)}" title="点击筛选：${escHtml(x.label)}">
+      <span class="bar-label">${escHtml(x.label)}</span>
+      <span class="bar-track"><span class="bar-fill" style="width:${w}%"></span></span>
+      <span class="bar-count">${x.count}</span>
+      <span class="bar-pct">${pct}%</span>
+    </button>`;
+  }).join('');
+}
+
+function trendHTML(list) {
+  const WEEKS = 8;
+  const day = 86400000;
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const monday = new Date(today);
+  monday.setDate(today.getDate() - ((today.getDay() + 6) % 7) - (WEEKS - 1) * 7);
+  const buckets = Array.from({ length: WEEKS }, (_, i) => {
+    const start = new Date(monday.getTime() + i * 7 * day);
+    return { start, end: new Date(start.getTime() + 7 * day), count: 0 };
+  });
+  list.forEach((a) => {
+    const d = parseDate(a); if (!d) return;
+    const b = buckets.find((x) => d >= x.start && d < x.end);
+    if (b) b.count += 1;
+  });
+  const max = Math.max(...buckets.map((b) => b.count), 1);
+  const md = (d) => `${d.getMonth() + 1}/${d.getDate()}`;
+  return `<div class="trend">
+    ${buckets.map((b, i) => `<div class="trend-col" title="${md(b.start)}–${md(new Date(b.end.getTime() - day))}：${b.count} 家">
+      <span class="trend-num">${b.count || ''}</span>
+      <span class="trend-bar" style="height:${Math.round(b.count / max * 74) + 2}px"></span>
+      <span class="trend-label">${i % 2 === 0 ? md(b.start) : ''}</span>
+    </div>`).join('')}
+  </div>`;
+}
+
+function renderDashboard() {
+  const box = $('#apps-dashboard');
+  if (!box) return;
+  const scoped = scopedApps();
+  const rows = filteredApps();
+  const total = scoped.length;
+  const statusCounts = countBy(rows, statusOf).sort((a, b) => STATUS_LIST.indexOf(a.label) - STATUS_LIST.indexOf(b.label));
+  const active = scoped.filter((a) => ['已投递', '笔试', '面试'].includes(statusOf(a))).length;
+  const offers = scoped.filter((a) => statusOf(a) === 'offer').length;
+  const failed = scoped.filter((a) => statusOf(a) === '挂了').length;
+  const weekAgo = Date.now() - 7 * 86400000;
+  const newThisWeek = scoped.filter((a) => { const d = parseDate(a); return d && d.getTime() >= weekAgo; }).length;
+
+  const dimLabel = { direction: '岗位方向', month: '投递月份', company: '公司', status: '进度状态' }[dashDim];
+  const dimItems = countBy(rows, (a) => ({
+    direction: inferDirection, month: monthOf, company: (x) => x.company || '未填写', status: statusOf,
+  })[dashDim](a)).sort((a, b) => b.count - a.count);
+  const dimType = dashDim;
+
+  const chips = [];
+  if ($('#apps-filter-status') && $('#apps-filter-status').value) chips.push(['status', $('#apps-filter-status').value, '状态']);
+  if (dashFilter.direction) chips.push(['direction', dashFilter.direction, '方向']);
+  if (dashFilter.month) chips.push(['month', dashFilter.month, '月份']);
+  if (dashFilter.company) chips.push(['company', dashFilter.company, '公司']);
+  if ($('#apps-search') && $('#apps-search').value.trim()) chips.push(['kw', $('#apps-search').value.trim(), '搜索']);
+
+  box.innerHTML = `
+    <div class="dash-head">
+      <div>
+        <div class="dash-title">📊 投递看板</div>
+        <div class="dash-sub">共 ${total} 条记录 · 当前筛选显示 ${rows.length} 条</div>
+      </div>
+      <div class="dash-controls">
+        <label>时间范围
+          <select id="dash-range">
+            <option value="all" ${dashFilter.range === 'all' ? 'selected' : ''}>全部</option>
+            <option value="7" ${dashFilter.range === '7' ? 'selected' : ''}>近 7 天</option>
+            <option value="30" ${dashFilter.range === '30' ? 'selected' : ''}>近 30 天</option>
+            <option value="90" ${dashFilter.range === '90' ? 'selected' : ''}>近 90 天</option>
+          </select>
+        </label>
+        <label>统计维度
+          <select id="dash-dim">
+            <option value="direction" ${dashDim === 'direction' ? 'selected' : ''}>岗位方向</option>
+            <option value="month" ${dashDim === 'month' ? 'selected' : ''}>投递月份</option>
+            <option value="company" ${dashDim === 'company' ? 'selected' : ''}>公司</option>
+            <option value="status" ${dashDim === 'status' ? 'selected' : ''}>进度状态</option>
+          </select>
+        </label>
+      </div>
+    </div>
+    <div class="kpi-grid">
+      <div class="kpi-card k-total"><div class="kpi-label">总投递</div><div class="kpi-num">${total}</div><div class="kpi-sub">近 7 天 +${newThisWeek}</div></div>
+      <div class="kpi-card k-active"><div class="kpi-label">进行中</div><div class="kpi-num">${active}</div><div class="kpi-sub">待推进 ${scoped.filter((a) => statusOf(a) === '已投递').length}</div></div>
+      <div class="kpi-card k-offer"><div class="kpi-label">offer</div><div class="kpi-num">${offers}</div><div class="kpi-sub">转化率 ${total ? Math.round(offers / total * 100) : 0}%</div></div>
+      <div class="kpi-card k-fail"><div class="kpi-label">挂了</div><div class="kpi-num">${failed}</div><div class="kpi-sub">占比 ${total ? Math.round(failed / total * 100) : 0}%</div></div>
+    </div>
+    <div class="dash-grid">
+      <div class="dash-card">
+        <div class="dash-card-head"><strong>进度分布</strong><span>点条目可筛选表格</span></div>
+        ${barRows(statusCounts, rows.length, 'status')}
+      </div>
+      <div class="dash-card">
+        <div class="dash-card-head"><strong>近 8 周投递趋势</strong><span>按投递日期</span></div>
+        ${trendHTML(scoped)}
+      </div>
+    </div>
+    <div class="dash-card dim-card">
+      <div class="dash-card-head"><strong>按${escHtml(dimLabel)}统计</strong><span>点条目可筛选表格</span></div>
+      ${barRows(dimItems, rows.length, dimType)}
+    </div>
+    ${chips.length ? `<div class="dash-chips">${chips.map(([type, val, label]) => `<span class="chip">${escHtml(label)}：${escHtml(val)}<button type="button" data-clear="${type}" title="清除">×</button></span>`).join('')}<button type="button" class="chip-clear" id="dash-clear-all">清空全部</button></div>` : ''}
+  `;
+}
+
+function refreshAppsView() {
+  renderDashboard();
   drawAppsTable();
 }
 
-function drawAppsTable() {
-  const kw = ($('#apps-search').value || '').trim().toLowerCase();
-  const statusFilter = $('#apps-filter-status').value;
-  const rows = appsCache.filter((a) => {
-    const hitKw = !kw || (a.company + ' ' + a.position).toLowerCase().includes(kw);
-    const hitStatus = !statusFilter || a.status === statusFilter;
-    return hitKw && hitStatus;
-  });
+async function renderApplications() {
+  appsCache = await AHStorage.getApplications();
+  refreshAppsView();
+}
 
+function drawAppsTable() {
+  const rows = filteredApps();
   const wrap = $('#apps-table-wrap');
   if (rows.length === 0) {
-    wrap.innerHTML = `<div class="empty">${appsCache.length === 0 ? '还没有投递记录。在网申页点侧边栏的「记录本次投递」，或点右上「手动添加」。' : '没有匹配的记录。'}</div>`;
+    wrap.innerHTML = `<div class="empty">${appsCache.length === 0 ? '还没有投递记录。在网申页点侧边栏的「记录本次投递」，或点右上「手动添加」。' : '没有匹配的记录，试试调整筛选条件。'}</div>`;
     return;
   }
 
@@ -305,9 +484,41 @@ function drawAppsTable() {
     </tbody></table>`;
 }
 
-function attr(s) {
-  return String(s == null ? '' : s).replace(/"/g, '&quot;');
-}
+// 看板交互：切换时间范围 / 统计维度 / 点击条形下钻 / 清除筛选
+$('#apps-dashboard').addEventListener('change', (e) => {
+  if (e.target.id === 'dash-range') { dashFilter.range = e.target.value; refreshAppsView(); }
+  if (e.target.id === 'dash-dim') { dashDim = e.target.value; refreshAppsView(); }
+});
+$('#apps-dashboard').addEventListener('click', (e) => {
+  const clear = e.target.closest('[data-clear]');
+  if (clear) {
+    const t = clear.dataset.clear;
+    if (t === 'status') $('#apps-filter-status').value = '';
+    else if (t === 'kw') $('#apps-search').value = '';
+    else dashFilter[t] = '';
+    refreshAppsView();
+    return;
+  }
+  if (e.target.id === 'dash-clear-all') {
+    $('#apps-filter-status').value = '';
+    $('#apps-search').value = '';
+    Object.keys(dashFilter).forEach((k) => {
+      if (k !== 'range') dashFilter[k] = '';
+    });
+    refreshAppsView();
+    return;
+  }
+  const bar = e.target.closest('.bar-row');
+  if (!bar) return;
+  const dim = bar.dataset.dim;
+  const val = bar.dataset.val;
+  if (dim === 'status') {
+    $('#apps-filter-status').value = ($('#apps-filter-status').value === val ? '' : val);
+  } else {
+    dashFilter[dim] = dashFilter[dim] === val ? '' : val;
+  }
+  refreshAppsView();
+});
 
 // 表格内编辑：失焦即保存
 $('#apps-table-wrap').addEventListener('change', async (e) => {
@@ -322,6 +533,7 @@ $('#apps-table-wrap').addEventListener('change', async (e) => {
   if (field === 'status') {
     e.target.className = 'status-select st-' + e.target.value;
   }
+  refreshAppsView();
 });
 $('#apps-table-wrap').addEventListener('click', async (e) => {
   const btn = e.target.closest('[data-action="del-app"]');
@@ -331,8 +543,8 @@ $('#apps-table-wrap').addEventListener('click', async (e) => {
   await AHStorage.deleteApplication(tr.dataset.id);
   await renderApplications();
 });
-$('#apps-search').addEventListener('input', drawAppsTable);
-$('#apps-filter-status').addEventListener('change', drawAppsTable);
+$('#apps-search').addEventListener('input', refreshAppsView);
+$('#apps-filter-status').addEventListener('change', refreshAppsView);
 $('#btn-add-app').addEventListener('click', async () => {
   await AHStorage.addApplication({ company: '', position: '' });
   await renderApplications();

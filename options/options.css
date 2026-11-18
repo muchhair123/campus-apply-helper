@@ -154,6 +154,75 @@ table.apps a:hover { text-decoration: underline; }
 .st-offer { color: #16a34a; }
 .st-挂了 { color: #9ca3af; }
 
+/* ===== 投递看板 ===== */
+.dash {
+  background: #fff; border: 1px solid var(--border); border-radius: 12px;
+  padding: 18px 20px; margin-bottom: 16px;
+  box-shadow: 0 1px 3px rgba(16, 24, 40, .04);
+}
+.dash-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
+.dash-title { font-size: 16px; font-weight: 700; }
+.dash-sub { font-size: 12px; color: var(--muted); margin-top: 3px; }
+.dash-controls { display: flex; gap: 10px; }
+.dash-controls label { font-size: 11px; color: var(--muted); display: flex; flex-direction: column; gap: 4px; }
+.dash-controls select {
+  padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px;
+  font-size: 12px; background: #fff; color: var(--text);
+}
+.kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 14px; }
+.kpi-card {
+  position: relative; overflow: hidden; border: 1px solid var(--border);
+  border-radius: 10px; padding: 12px 14px; background: #fcfcfd;
+}
+.kpi-card::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--accent); }
+.k-total { --accent: #2563eb; }
+.k-active { --accent: #9333ea; }
+.k-offer { --accent: #16a34a; }
+.k-fail { --accent: #9ca3af; }
+.kpi-label { font-size: 12px; color: var(--muted); }
+.kpi-num { font-size: 26px; font-weight: 700; line-height: 1.25; margin: 2px 0; color: var(--accent); }
+.kpi-sub { font-size: 11px; color: var(--muted); }
+.dash-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+.dash-card { border: 1px solid var(--border); border-radius: 10px; padding: 14px; background: #fff; }
+.dash-card-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; }
+.dash-card-head strong { font-size: 13px; }
+.dash-card-head span { font-size: 11px; color: var(--muted); }
+.bar-row {
+  display: grid; grid-template-columns: 78px 1fr 30px 34px; align-items: center; gap: 8px;
+  width: 100%; border: 0; background: none; padding: 5px 4px; border-radius: 6px;
+  cursor: pointer; font: inherit; text-align: left; font-size: 12px; color: var(--text);
+}
+.bar-row:hover { background: var(--bg); }
+.bar-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bar-track { height: 9px; border-radius: 99px; background: #eef2f7; overflow: hidden; }
+.bar-fill { display: block; height: 100%; border-radius: 99px; background: #93c5fd; transition: width .25s; }
+.sk-blue .bar-fill { background: #3b82f6; }
+.sk-amber .bar-fill { background: #eab308; }
+.sk-purple .bar-fill { background: #a855f7; }
+.sk-green .bar-fill { background: #22c55e; }
+.sk-gray .bar-fill { background: #9ca3af; }
+.bar-count { font-weight: 700; text-align: right; }
+.bar-pct { color: var(--muted); font-size: 11px; text-align: right; }
+.dash-empty { color: var(--muted); font-size: 12px; padding: 14px 4px; }
+.trend { display: flex; align-items: flex-end; gap: 6px; height: 110px; padding-top: 6px; }
+.trend-col { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; gap: 2px; }
+.trend-num { font-size: 10px; color: var(--muted); height: 12px; }
+.trend-bar { display: block; width: 70%; max-width: 26px; min-height: 2px; background: linear-gradient(180deg, #60a5fa, #2563eb); border-radius: 4px 4px 0 0; }
+.trend-label { font-size: 10px; color: var(--muted); height: 14px; white-space: nowrap; }
+.dash-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; align-items: center; }
+.chip {
+  display: inline-flex; align-items: center; gap: 6px; font-size: 11px;
+  color: var(--blue); background: #eff6ff; border: 1px solid #bfdbfe;
+  border-radius: 99px; padding: 3px 6px 3px 10px;
+}
+.chip button { border: 0; background: none; color: var(--blue); cursor: pointer; font-size: 14px; line-height: 1; padding: 0 2px; }
+.chip-clear { border: 0; background: none; color: var(--muted); font-size: 11px; cursor: pointer; text-decoration: underline; }
+@media (max-width: 720px) {
+  .kpi-grid { grid-template-columns: repeat(2, 1fr); }
+  .dash-grid { grid-template-columns: 1fr; }
+  .dash-head { flex-direction: column; }
+}
+
 /* AI 设置卡片 */
 .ai-card {
   background: #faf5ff;

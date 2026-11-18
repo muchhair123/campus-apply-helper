@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "校招网申助手",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "自动填写校招网申表单、管理个人信息库、记录投递情况。全本地运行，不联网。",
   "permissions": ["storage", "activeTab", "scripting", "tabs"],
   "host_permissions": ["<all_urls>"],

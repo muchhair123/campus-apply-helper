@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>自动补行 + 日期选择器确认 测试</title>
+  <style>
+    body { font-family: sans-serif; max-width: 820px; margin: 20px auto; }
+    .row { margin: 8px 0; }
+    .row label { display: inline-block; width: 100px; }
+    input { padding: 5px; }
+    .el-picker-panel__footer { margin-top: 6px; text-align: right; }
+    .el-picker-panel button { margin-left: 6px; }
+    #out { background: #f6f8fa; padding: 10px; border-radius: 6px; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <h1>自动补行 + 日期选择器测试</h1>
+
+  <h2>基本信息</h2>
+  <div class="row"><label for="name">姓名</label><input id="name" data-k="name"></div>
+  <div class="row">
+    <label for="birth">出生日期</label>
+    <!-- Element UI 风格日期控件（需要点「确定」才提交） -->
+    <div class="el-date-editor" style="display:inline-block">
+      <input id="birth" data-k="birth" readonly placeholder="请选择日期" style="width:160px">
+    </div>
+  </div>
+
+  <h2>教育经历</h2>
+  <div id="eduRows"></div>
+  <button id="addEdu" type="button">＋ 添加教育经历</button>
+
+  <h2>填充结果</h2>
+  <pre id="out">（未运行）</pre>
+
+  <script src="mock-chrome.js"></script>
+  <script>
+    // ---------- 极简版 Element UI 日期/月份选择器（结构、行为与真实组件一致） ----------
+    // 关键点：点日期/月份只是“待确认”，必须点底部「确定」才写回 input；点别处直接消失且不写入。
+    window.__confirmClicks = 0;
+
+    function setupPicker(wrap, input, kind) {
+      const pad = (n) => String(n).padStart(2, '0');
+      let year = 2026, pendingMonth = 0, pendingDay = 0;
+      let visible = false;
+
+      const panel = document.createElement('div');
+      panel.className = 'el-picker-panel ' + (kind === 'date' ? 'el-date-picker' : 'el-month-picker');
+      panel.style.cssText = 'position:absolute;z-index:9999;background:#fff;border:1px solid #ccc;padding:8px;display:none;';
+      input.parentNode.appendChild(panel);
+
+      function decadeStart(y) { return y - (y % 10); }
+
+      function renderHeader() {
+        const head = panel.querySelector('.el-date-picker__header');
+        head.innerHTML = '<button class="el-date-picker__prev-btn">‹</button>' +
+          '<button class="el-date-picker__header-label y">' + year + ' 年</button>' +
+          (kind === 'date' ? '<button class="el-date-picker__header-label m">' + pendingMonth + ' 月</button>' : '') +
+          '<button class="el-date-picker__next-btn">›</button>';
+        const yb = head.querySelector('.y');
+        yb.addEventListener('click', () => showView('year'));
+        const mb = head.querySelector('.m');
+        if (mb) mb.addEventListener('click', () => showView('month'));
+        head.querySelector('.el-date-picker__prev-btn').addEventListener('click', () => {
+          if (currentView === 'year') year = decadeStart(year) - 10;
+          else if (currentView === 'date') year -= 1;
+          showView(currentView);
+        });
+        head.querySelector('.el-date-picker__next-btn').addEventListener('click', () => {
+          if (currentView === 'year') year = decadeStart(year) + 10;
+          else if (currentView === 'date') year += 1;
+          showView(currentView);
+        });
+      }
+
+      let currentView = kind === 'date' ? 'date' : 'month';
+
+      function showView(view) {
+        currentView = view;
+        panel.style.display = 'block';
+        visible = true;
+        renderHeader();
+        panel.querySelector('.el-year-table').style.display = view === 'year' ? '' : 'none';
+        panel.querySelector('.el-month-table').style.display = view === 'month' ? '' : 'none';
+        panel.querySelector('.el-date-table').style.display = view === 'date' ? '' : 'none';
+        if (view === 'year') {
+          const t = panel.querySelector('.el-year-table');
+          const start = decadeStart(year);
+          let html = '';
+          for (let r = 0; r < 2; r++) {
+            html += '<tr>';
+            for (let c = 0; c < 5; c++) {
+              const y = start + r * 5 + c;
+              html += '<td class="available"><a class="cell">' + y + '</a></td>';
+            }
+            html += '</tr>';
+          }
+          t.querySelector('tbody').innerHTML = html;
+          t.querySelectorAll('td').forEach((td) => td.addEventListener('click', () => {
+            year = parseInt(td.textContent, 10);
+            showView(kind === 'date' ? 'date' : 'month');
+          }));
+        }
+        if (view === 'month') {
+          const t = panel.querySelector('.el-month-table');
+          let html = '';
+          for (let r = 0; r < 3; r++) {
+            html += '<tr>';
+            for (let c = 0; c < 4; c++) {
+              const m = r * 4 + c + 1;
+              html += '<td class="available"><a class="cell">' + m + '月</a></td>';
+            }
+            html += '</tr>';
+          }
+          t.querySelector('tbody').innerHTML = html;
+          t.querySelectorAll('td').forEach((td) => td.addEventListener('click', () => {
+            pendingMonth = parseInt(td.textContent, 10);
+            showView(kind === 'date' ? 'date' : 'month');
+          }));
+        }
+        if (view === 'date') {
+          const t = panel.querySelector('.el-date-table');
+          let html = '<tr>';
+          for (let d = 1; d <= 31; d++) html += '<td class="available"><span class="cell">' + d + '</span></td>';
+          html += '</tr>';
+          t.querySelector('tbody').innerHTML = html;
+          t.querySelectorAll('td').forEach((td) => td.addEventListener('click', () => {
+            pendingDay = parseInt(td.textContent, 10);
+          }));
+        }
+      }
+
+      panel.innerHTML =
+        '<div class="el-picker-panel__body">' +
+          '<div class="el-date-picker__header"></div>' +
+          '<table class="el-year-table" style="display:none"><tbody></tbody></table>' +
+          '<table class="el-month-table" style="display:none"><tbody></tbody></table>' +
+          '<table class="el-date-table" style="display:none"><tbody></tbody></table>' +
+        '</div>' +
+        '<div class="el-picker-panel__footer">' +
+          '<button type="button" class="el-button el-button--text">清空</button>' +
+          '<button type="button" class="el-button el-button--default">确定</button>' +
+        '</div>';
+
+      panel.querySelector('.el-picker-panel__footer .el-button--text').addEventListener('click', () => {
+        input.value = '';
+        hide();
+      });
+      panel.querySelector('.el-picker-panel__footer .el-button--default').addEventListener('click', () => {
+        window.__confirmClicks += 1;
+        if (!pendingMonth) return; // 没选完不提交，模拟真实组件
+        let v = year + '-' + pad(pendingMonth);
+        if (kind === 'date' && pendingDay) v += '-' + pad(pendingDay);
+        input.value = v;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+        hide();
+      });
+
+      function hide() { panel.style.display = 'none'; visible = false; }
+
+      input.addEventListener('mousedown', () => { if (!visible) showView(currentView); });
+      input.addEventListener('click', () => { if (!visible) showView(currentView); });
+      // 点击别处：面板消失且不写入（复现用户看到的“点了别处值就没了”）
+      document.addEventListener('mousedown', (e) => {
+        if (!visible) return;
+        if (panel.contains(e.target) || input === e.target) return;
+        hide();
+      });
+      showView(currentView);
+      hide();
+    }
+
+    // ---------- 教育经历：默认只有 1 行，点「添加」追加 ----------
+    let eduCount = 0;
+    function addEduRow() {
+      eduCount += 1;
+      const idx = eduCount;
+      const wrap = document.createElement('div');
+      wrap.className = 'row';
+      wrap.innerHTML =
+        '<label for="school' + idx + '">学校</label><input id="school' + idx + '" data-k="school' + idx + '">' +
+        '<label for="major' + idx + '" style="width:64px;margin-left:8px">专业</label><input id="major' + idx + '" data-k="major' + idx + '">' +
+        '<label for="enroll' + idx + '" style="width:88px;margin-left:8px">入学时间</label>' +
+        '<span class="el-date-editor" style="display:inline-block"><input id="enroll' + idx + '" data-k="enroll' + idx + '" readonly placeholder="请选择年月" style="width:120px"></span>';
+      document.getElementById('eduRows').appendChild(wrap);
+      setupPicker(wrap.querySelector('.el-date-editor'), wrap.querySelector('#enroll' + idx), 'month');
+    }
+    addEduRow(); // 初始 1 行
+
+    document.getElementById('addEdu').addEventListener('click', () => addEduRow());
+
+    // 出生日期控件
+    setupPicker(document.querySelector('#birth').parentNode, document.getElementById('birth'), 'date');
+
+    // 预置信息库：2 条教育经历 + 出生日期
+    chrome.storage.local.set({
+      profile: {
+        basic: { name: '张三', birthDate: '2000-05-18' },
+        education: [
+          { school: '清华大学', major: '计算机', enrollDate: '2018-09' },
+          { school: '北京大学', major: '软件工程', enrollDate: '2022-09' },
+        ],
+      },
+    });
+  </script>
+  <script src="../lib/profile-schema.js"></script>
+  <script src="../lib/field-matcher.js"></script>
+  <script src="../content/content.js"></script>
+  <script>
+    window.__run = async function () {
+      window.__dispatchMessage({ type: 'TOGGLE_SIDEBAR' });
+      const host = document.getElementById('__ah_sidebar_host__');
+      host.shadowRoot.querySelector('.ah-fill').click();
+      await new Promise((r) => setTimeout(r, 3500)); // 留出补行 + 日期面板点选时间
+
+      const values = {};
+      document.querySelectorAll('input[data-k]').forEach((el) => { values[el.dataset.k] = el.value; });
+      const result = {
+        eduRows: document.querySelectorAll('#eduRows .row').length,
+        schools: Object.keys(values).filter((k) => /^school/.test(k)).map((k) => values[k]),
+        majors: Object.keys(values).filter((k) => /^major/.test(k)).map((k) => values[k]),
+        enrolls: Object.keys(values).filter((k) => /^enroll/.test(k)).map((k) => values[k]),
+        birth: values.birth,
+        confirmClicks: window.__confirmClicks,
+        values,
+      };
+      document.getElementById('out').textContent = JSON.stringify(result, null, 2);
+      return result;
+    };
+  </script>
+</body>
+</html>

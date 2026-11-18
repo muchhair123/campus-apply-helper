@@ -2,6 +2,7 @@
 我的信息库-导入.json
 *-导入.json
 my-profile*.json
+*备份*.json
 
 # 系统/编辑器杂项
 .DS_Store
